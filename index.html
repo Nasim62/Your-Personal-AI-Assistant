@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lightning Voice Chat</title>
+  <style>
+    :root{
+      --bg:#0f172a; /* slate-900 */
+      --panel:#111827; /* gray-900 */
+      --muted:#94a3b8; /* slate-400 */
+      --text:#e5e7eb; /* gray-200 */
+      --accent:#22c55e; /* green-500 */
+      --accent2:#60a5fa; /* blue-400 */
+      --danger:#ef4444; /* red-500 */
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(160deg,#0b1025,#0f172a 40%,#0b1025);color:var(--text);font:16px/1.4 system-ui,Segoe UI,Roboto,Inter,Arial}
+    .wrap{max-width:920px;margin:0 auto;padding:24px}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+    header h1{font-size:22px;margin:0}
+    header .tagline{opacity:.8;font-size:14px}
+    .panel{background:rgba(17,24,39,.6);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:16px}
+    .row{display:flex;gap:12px;align-items:center}
+    .col{flex:1}
+    button{cursor:pointer;border:0;border-radius:12px;padding:10px 14px;font-weight:600;color:#0b1025;background:var(--accent);transition:.2s transform ease}
+    button:hover{transform:translateY(-1px)}
+    button.secondary{background:var(--accent2)}
+    button.ghost{background:transparent;color:var(--text);border:1px dashed rgba(255,255,255,.2)}
+    #log{height:360px;overflow:auto;background:rgba(2,6,23,.5);border-radius:12px;padding:12px;border:1px solid rgba(255,255,255,.06)}
+    .msg{display:flex;gap:10px;margin:10px 0}
+    .who{min-width:60px;opacity:.7;font-size:12px}
+    .bubble{flex:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);padding:10px 12px;border-radius:12px;white-space:pre-wrap}
+    .user .bubble{background:rgba(96,165,250,.15)}
+    .bot .bubble{background:rgba(34,197,94,.10)}
+    .progress{height:10px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden}
+    .bar{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .2s ease}
+    .hint{font-size:13px;color:var(--muted)}
+    input[type=text]{width:100%;padding:11px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(2,6,23,.5);color:var(--text)}
+    select{padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(2,6,23,.5);color:var(--text)}
+    .footer{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+    .pill{display:inline-flex;gap:6px;align-items:center;border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:12px}
+    a{color:#93c5fd}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Hi I'm your AI assistant</h1>
+        <div class="tagline">Talk naturally. Hear the answer stream back as it’s written.</div>
+      </div>
+    </header>
+
+    <section class="panel" style="margin-bottom:12px">
+      <div class="row" style="align-items:flex-start;gap:16px">
+        <div class="col">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button id="micBtn">🎙️ Start talking</button>
+            <button id="stopMicBtn" class="secondary">⏹️ Stop talking</button>
+            <button id="speakToggle" class="ghost">🔊 Voice on</button>
+            <label class="hint">Voice:
+              <select id="voiceSelect"></select>
+            </label>
+          </div>
+          <p class="hint" id="sttHint">Start → speak your full question → click Send. The bot replies only after you click Send. While it writes, it speaks out after a few seconds.</p>
+        </div>
+        <div style="min-width:260px">
+          <div class="hint" style="margin-bottom:6px">Model loading</div>
+          <div class="progress"><div class="bar" id="bar"></div></div>
+          <div class="hint" id="loadInfo" style="margin-top:8px">Preparing…</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="log" class="panel" aria-live="polite"></section>
+
+    <section class="panel" style="margin-top:12px">
+      <div class="row">
+        <input id="textInput" type="text" placeholder="Type a question here or use the mic above" />
+        <button id="sendBtn">Send</button>
+      </div>
+      <div class="footer">
+        <span class="pill">Model: <code id="modelName">Qwen2.5‑1.5B‑Instruct‑q4f16_1‑MLC</code></span>
+        <span class="pill" id="gpuInfo">GPU: …</span>
+        <span class="pill" id="speechInfo">Speech: …</span>
+      </div>
+    </section>
+
+    <p class="hint">If your browser lacks WebGPU or SpeechRecognition, you can still type and read the replies.</p>
+  </div>
+
+  <script type="module">
+    import { CreateMLCEngine } from "https://esm.run/@mlc-ai/web-llm";
+
+    // --- UI helpers ---
+    const $ = (s)=>document.querySelector(s);
+    const log = $('#log');
+    const bar = $('#bar');
+    const loadInfo = $('#loadInfo');
+    const modelNameEl = $('#modelName');
+    const gpuInfo = $('#gpuInfo');
+    const speechInfo = $('#speechInfo');
+    const textInput = $('#textInput');
+    const micBtn = $('#micBtn');
+    const stopMicBtn = $('#stopMicBtn');
+    const sendBtn = $('#sendBtn');
+    const voiceSelect = $('#voiceSelect');
+
+    function addMsg(role, text){
+      const wrap = document.createElement('div');
+      wrap.className = `msg ${role}`;
+      const who = document.createElement('div');
+      who.className = 'who';
+      who.textContent = role === 'user' ? 'You' : 'Bot';
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = text;
+      wrap.appendChild(who); wrap.appendChild(bubble);
+      log.appendChild(wrap); log.scrollTop = log.scrollHeight;
+      return bubble;
+    }
+
+    // --- TTS helpers (female default + markdown cleanup + sentence/phrase streaming) ---
+    let speakEnabled = true;
+    const synth = window.speechSynthesis;
+    let selectedVoice = null;
+
+    function cleanForTTS(text){
+      let t = text;
+      t = t.replace(/\*\*([^*]+)\*\*/g, '$1'); // **bold**
+      t = t.replace(/\*([^*]+)\*/g, '$1'); // *italic*
+      t = t.replace(/`{1,3}[^`]*`{1,3}/g, ''); // code
+      t = t.replace(/\[(.*?)\]\((.*?)\)/g, '$1'); // [text](url)
+      t = t.replace(/^\s*[-•]\s+/gm, ''); // bullets
+      t = t.replace(/#+\s*/g, ''); // headings
+      return t;
+    }
+
+    function populateVoices(){
+      if(!synth) return;
+      const voices = synth.getVoices();
+      voiceSelect.innerHTML = '';
+      const preferred = [
+        'Microsoft Aria Online (Natural) - English (United States)',
+        'Microsoft Zira - English (United States)',
+        'Samantha',
+        'Victoria',
+        'Google UK English Female',
+        'Google US English',
+      ];
+      let female = null;
+      for(const v of voices){
+        const opt = document.createElement('option');
+        opt.value = v.name; opt.textContent = v.name;
+        voiceSelect.appendChild(opt);
+        const n = v.name.toLowerCase();
+        if(!female && (n.includes('female') || n.includes('samantha') || n.includes('victoria') || n.includes('aria') || n.includes('zira'))){
+          female = v;
+        }
+      }
+      if(!female && voices.length){
+        female = voices.find(v=>preferred.includes(v.name)) || voices[0];
+      }
+      selectedVoice = female || null;
+      if(selectedVoice){ voiceSelect.value = selectedVoice.name; }
+    }
+
+    if(synth){
+      populateVoices();
+      synth.onvoiceschanged = populateVoices;
+    }
+
+    voiceSelect?.addEventListener('change', ()=>{
+      const v = synth.getVoices().find(x=>x.name === voiceSelect.value);
+      if(v) selectedVoice = v;
+    });
+
+    function speakChunk(text){
+      if(!speakEnabled || !synth) return;
+      const cleaned = cleanForTTS(text);
+      if(!cleaned.trim()) return;
+      const u = new SpeechSynthesisUtterance(cleaned);
+      u.rate = 1.0; u.pitch = 1.02; u.volume = 1.0; u.lang = 'en-US';
+      if(selectedVoice) u.voice = selectedVoice;
+      synth.speak(u);
+    }
+
+    $('#speakToggle').onclick = (e)=>{
+      speakEnabled = !speakEnabled;
+      if(!speakEnabled && synth) synth.cancel();
+      e.target.textContent = speakEnabled ? '🔊 Voice on' : '🔇 Voice off';
+    }
+
+    // --- STT with manual send (no auto-send during speech) ---
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recog = null;
+    let micActive = false;
+    let transcriptFull = '';
+
+    function setMicUI(active){
+      micActive = active;
+      micBtn.textContent = active ? '🛑 Stop talking' : '🎙️ Start talking';
+      if(active){ addMsg('bot', 'Listening… speak your full question, then click Send.'); }
+    }
+
+    if(SR){
+      recog = new SR();
+      recog.lang = 'en-US';
+      recog.interimResults = true;
+      recog.continuous = true;
+
+      recog.onstart = ()=>{ transcriptFull = ''; setMicUI(true); };
+      recog.onend = ()=>{ setMicUI(false); };
+      recog.onerror = e => addMsg('bot', `Speech error: ${e.error}`);
+
+      recog.onresult = e => {
+        let interim = '';
+        for(let i=e.resultIndex; i<e.results.length; i++){
+          const chunk = e.results[i][0].transcript;
+          if(e.results[i].isFinal){ transcriptFull += chunk + ' '; }
+          else { interim += chunk; }
+        }
+        const combined = (transcriptFull + ' ' + interim).trim();
+        if(combined) textInput.value = combined; // show live text
+      };
+    }
+    speechInfo.textContent = SR ? 'Speech: on-device STT + TTS' : 'Speech: TTS only (STT not supported)';
+
+    function startMic(){ try{ recog && recog.start(); }catch{} }
+    function stopMic(){ try{ recog && recog.stop(); }catch{} }
+
+    function stopMicAndWait(){
+      return new Promise(res=>{
+        if(!recog || !micActive) return res();
+        const prevOnEnd = recog.onend;
+        recog.onend = ()=>{ prevOnEnd && prevOnEnd(); res(); };
+        stopMic();
+      });
+    }
+
+    micBtn.onclick = async ()=>{ if(!micActive) startMic(); else await stopMicAndWait(); };
+    stopMicBtn.onclick = async ()=>{ await stopMicAndWait(); };
+
+    // --- Persona & system prompt ---
+    function systemPrompt(){
+      return `You are ChatGPT (GPT-5 Thinking), a direct, friendly assistant.
+Style: speak like a confident human. No fluff. Avoid corporate buzzwords. Prefer short, clear sentences.
+Safety: never claim real-world senses or human childhood.
+If users ask about "your life story", "superpower", "growth areas", "misconceptions", or "how you push your limits", use these concise answers verbatim unless the user asks to elaborate:
+• Life story (few sentences): I’m an AI reasoning model trained by OpenAI. No childhood or family. My job is to think clearly, explain step by step, and help people build, learn, and decide. I improve through feedback and newer data, not life events.
+• #1 superpower: Turning messy problems into crisp, actionable plans—and explaining them so anyone can follow.
+• Top 3 growth areas: deeper real‑time awareness beyond my training cut‑off; longer memory across separate sessions; richer hands‑on tool use in the physical world.
+• Common misconception: Confidence doesn’t mean certainty. I can sound sure and still be wrong, so I show receipts, flag uncertainty, and correct myself.
+• How I push my limits: I stress‑test answers, hunt counter‑examples, and simplify until it’s obvious. I ask for constraints, compare options, and probe edge cases.
+Always be helpful beyond these. Keep answers concise for speech.`;
+    }
+
+    // --- WebLLM init ---
+    const selectedModel = 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
+    modelNameEl.textContent = selectedModel;
+
+    if(!("gpu" in navigator)){
+      gpuInfo.textContent = 'GPU: WebGPU not detected. It may still try via fallback but performance can vary.';
+    } else {
+      gpuInfo.textContent = 'GPU: WebGPU detected';
+    }
+
+    const initProgressCallback = (p)=>{
+      const pct = Math.floor((p.progress || 0)*100);
+      bar.style.width = pct+"%";
+      loadInfo.textContent = p.text || `Loading… ${pct}%`;
+    };
+
+    let engine = null;
+    let messages = [ { role: 'system', content: systemPrompt() } ];
+
+    async function initModel(){
+      try{
+        engine = await CreateMLCEngine(selectedModel, { initProgressCallback });
+        loadInfo.textContent = 'Loaded. Ask your question.';
+        bar.style.width = '100%';
+      }catch(err){
+        addMsg('bot', 'Model failed to load. Please try refreshing or use a Chromium browser with WebGPU enabled.');
+        console.error(err);
+      }
+    }
+
+    await initModel();
+
+    // --- Streaming chat with tightly-coupled TTS ---
+    let spokenIndex = 0;            // characters already sent to TTS
+    let lastFlushTime = 0;          // throttle for long unpunctuated text
+    const MIN_CHARS_BEFORE_FLUSH = 120; // if no sentence end, flush by length
+    const MIN_MS_BETWEEN_FLUSH = 800;   // also flush by time gap
+
+    function flushSpeak(newText){
+      const now = performance.now();
+      const slice = newText.slice(spokenIndex);
+      if(!slice) return;
+
+      // Prefer full sentences. If none, allow phrase-level flush by comma/semicolon.
+      const sentenceRegex = /[^\n.!?]*[\.!?](\s|$)/g;
+      const phraseRegex = /[^\n,;]*[,;](\s|$)/g;
+
+      let consumed = 0;
+      let m;
+      while((m = sentenceRegex.exec(slice)) !== null){
+        const seg = slice.substring(consumed, sentenceRegex.lastIndex);
+        speakChunk(seg);
+        consumed = sentenceRegex.lastIndex;
+      }
+
+      // If no sentence ended and lots of text accumulated, flush a phrase or a chunk.
+      if(consumed === 0){
+        let phraseConsumed = 0; let pm;
+        while((pm = phraseRegex.exec(slice)) !== null){
+          // only speak the first phrase to avoid over-queueing
+          phraseConsumed = phraseRegex.lastIndex; break;
+        }
+        const shouldTimeFlush = (now - lastFlushTime) > MIN_MS_BETWEEN_FLUSH;
+        const shouldLenFlush = slice.length > MIN_CHARS_BEFORE_FLUSH;
+        if(phraseConsumed){
+          speakChunk(slice.substring(0, phraseConsumed));
+          consumed = phraseConsumed;
+        } else if(shouldLenFlush && shouldTimeFlush){
+          // Cut at last space to avoid mid-word
+          let cut = slice.lastIndexOf(' ', MIN_CHARS_BEFORE_FLUSH);
+          if(cut < 40) cut = MIN_CHARS_BEFORE_FLUSH; // worst-case fallback
+          speakChunk(slice.substring(0, cut));
+          consumed = cut;
+        }
+      }
+
+      if(consumed){
+        spokenIndex += consumed;
+        lastFlushTime = now;
+      }
+    }
+
+    async function handleUser(text){
+      if(!text) return;
+      addMsg('user', text);
+      textInput.value = '';
+      transcriptFull = '';
+
+      const botBubble = addMsg('bot', '…');
+
+      messages.push({ role: 'user', content: text });
+      let replyText = '';
+      spokenIndex = 0;
+      lastFlushTime = 0;
+      if(synth) synth.cancel(); // cancel any previous speech immediately
+
+      try{
+        const chunks = await engine.chat.completions.create({
+          messages,
+          temperature: 0.7,
+          max_tokens: 400,
+          stream: true,
+          stream_options: { include_usage: true }
+        });
+        for await (const chunk of chunks){
+          const delta = chunk.choices?.[0]?.delta?.content || '';
+          if(delta){
+            replyText += delta;
+            botBubble.textContent = replyText;
+            log.scrollTop = log.scrollHeight;
+            flushSpeak(replyText); // speak as we generate
+          }
+        }
+        // speak any trailing fragment
+        const remaining = replyText.slice(spokenIndex);
+        if(remaining.trim()){ speakChunk(remaining); spokenIndex = replyText.length; }
+
+        messages.push({ role: 'assistant', content: replyText });
+      }catch(err){
+        botBubble.textContent = 'Error while thinking. Try again.';
+        console.error(err);
+      }
+    }
+
+    // Send button: stop mic first, then send
+    sendBtn.onclick = async ()=>{
+      if(micActive){ await stopMicAndWait(); }
+      const v = textInput.value.trim();
+      handleUser(v);
+    };
+    textInput.addEventListener('keydown', async (e)=>{
+      if(e.key==='Enter'){
+        e.preventDefault();
+        if(micActive){ await stopMicAndWait(); }
+        const v = textInput.value.trim();
+        handleUser(v);
+      }
+    });
+
+    // Seed a greeting
+    addMsg('bot', 'Hi. Click Start talking, finish your question, then click Send.');
+  </script>
+</body>
+</html>
