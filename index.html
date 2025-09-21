@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
   <title>Lightning Voice Chat</title>
   <style>
     :root{
@@ -13,34 +14,60 @@
       --accent:#22c55e; /* green-500 */
       --accent2:#60a5fa; /* blue-400 */
       --danger:#ef4444; /* red-500 */
+      --shadow: 0 8px 28px rgba(0,0,0,.35);
     }
     *{box-sizing:border-box}
-    body{margin:0;background:linear-gradient(160deg,#0b1025,#0f172a 40%,#0b1025);color:var(--text);font:16px/1.4 system-ui,Segoe UI,Roboto,Inter,Arial}
-    .wrap{max-width:920px;margin:0 auto;padding:24px}
-    header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
-    header h1{font-size:22px;margin:0}
-    header .tagline{opacity:.8;font-size:14px}
-    .panel{background:rgba(17,24,39,.6);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:16px}
-    .row{display:flex;gap:12px;align-items:center}
-    .col{flex:1}
-    button{cursor:pointer;border:0;border-radius:12px;padding:10px 14px;font-weight:600;color:#0b1025;background:var(--accent);transition:.2s transform ease}
+    html,body{height:100%}
+    body{margin:0;background:linear-gradient(160deg,#0b1025,#0f172a 40%,#0b1025);color:var(--text);font:16px/1.45 system-ui,Segoe UI,Roboto,Inter,Arial;padding-bottom:env(safe-area-inset-bottom)}
+    .wrap{max-width:960px;margin:0 auto;padding:24px}
+
+    header{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+    header h1{font-size:28px;line-height:1.15;margin:0}
+    header .tagline{opacity:.85;font-size:14px;margin-top:6px}
+
+    .panel{background:rgba(17,24,39,.65);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+    .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .col{flex:1 1 320px}
+
+    button{cursor:pointer;border:0;border-radius:12px;padding:12px 14px;font-weight:650;color:#0b1025;background:var(--accent);transition:transform .15s ease;min-height:44px}
     button:hover{transform:translateY(-1px)}
     button.secondary{background:var(--accent2)}
-    button.ghost{background:transparent;color:var(--text);border:1px dashed rgba(255,255,255,.2)}
-    #log{height:360px;overflow:auto;background:rgba(2,6,23,.5);border-radius:12px;padding:12px;border:1px solid rgba(255,255,255,.06)}
+    button.ghost{background:transparent;color:var(--text);border:1px dashed rgba(255,255,255,.25)}
+
+    #log{height:clamp(220px, 48svh, 460px);overflow:auto;background:rgba(2,6,23,.55);border-radius:12px;padding:12px;border:1px solid rgba(255,255,255,.06)}
     .msg{display:flex;gap:10px;margin:10px 0}
-    .who{min-width:60px;opacity:.7;font-size:12px}
+    .who{min-width:52px;opacity:.7;font-size:12px}
     .bubble{flex:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);padding:10px 12px;border-radius:12px;white-space:pre-wrap}
     .user .bubble{background:rgba(96,165,250,.15)}
     .bot .bubble{background:rgba(34,197,94,.10)}
+
     .progress{height:10px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden}
     .bar{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .2s ease}
+
     .hint{font-size:13px;color:var(--muted)}
-    input[type=text]{width:100%;padding:11px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(2,6,23,.5);color:var(--text)}
-    select{padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(2,6,23,.5);color:var(--text)}
+
+    input[type=text]{width:100%;padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(2,6,23,.55);color:var(--text);min-height:44px}
+    select{padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(2,6,23,.55);color:var(--text);min-height:44px}
+
     .footer{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
-    .pill{display:inline-flex;gap:6px;align-items:center;border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:12px}
+    .pill{display:inline-flex;gap:6px;align-items:center;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:12px}
     a{color:#93c5fd}
+
+    /* Mobile-first adjustments */
+    @media (max-width: 720px){
+      header h1{font-size:22px}
+      .wrap{padding:16px}
+      .row .hint, .tagline{font-size:13px}
+      #log{height:clamp(200px, 55svh, 420px)}
+      .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .btns > *{width:100%}
+    }
+
+    /* Ultra-compact screens */
+    @media (max-width: 380px){
+      header h1{font-size:19px}
+      #log{height:clamp(180px, 58svh, 400px)}
+    }
   </style>
 </head>
 <body>
@@ -55,17 +82,17 @@
     <section class="panel" style="margin-bottom:12px">
       <div class="row" style="align-items:flex-start;gap:16px">
         <div class="col">
-          <div class="row" style="gap:8px;flex-wrap:wrap">
+          <div class="row btns" style="gap:8px">
             <button id="micBtn">🎙️ Start talking</button>
             <button id="stopMicBtn" class="secondary">⏹️ Stop talking</button>
             <button id="speakToggle" class="ghost">🔊 Voice on</button>
-            <label class="hint">Voice:
-              <select id="voiceSelect"></select>
+            <label class="hint" style="display:flex;align-items:center;gap:8px">Voice:
+              <select id="voiceSelect" style="min-width:200px;flex:1"></select>
             </label>
           </div>
           <p class="hint" id="sttHint">Start → speak your full question → click Send. The bot replies only after you click Send. While it writes, it speaks out after a few seconds.</p>
         </div>
-        <div style="min-width:260px">
+        <div class="col" style="min-width:260px;max-width:420px">
           <div class="hint" style="margin-bottom:6px">Model loading</div>
           <div class="progress"><div class="bar" id="bar"></div></div>
           <div class="hint" id="loadInfo" style="margin-top:8px">Preparing…</div>
